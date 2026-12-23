@@ -1,0 +1,62 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Open Electrical Survey</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1050px;padding:24px;background:#eef3f6;color:#142e41;font:16px/1.5 system-ui}header,section{padding:24px;border-radius:18px;background:white;margin-bottom:18px}header{background:#103349;color:white}small{color:#72e4c1;letter-spacing:2px;font-weight:bold}h1,h2{margin:6px 0 14px;line-height:1.2}h2{font-size:20px}button,input,select{font:inherit;border:1px solid #c7d6df;border-radius:8px;background:white;padding:9px;color:inherit;max-width:100%}button{cursor:pointer;font-weight:600;color:#135e57}button:hover{background:#ddf7ee}.go{background:#097564;color:white;border:none}.go:hover{background:#04534a}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:18px}label{font-size:14px;font-weight:600}input,select{display:block;width:100%;margin-top:4px;font-size:16px}article{border-top:1px solid #dae4ea;padding:14px 0}button{margin:3px}#msg{color:#9d3618}summary{cursor:pointer;font-weight:bold}p{margin:8px 0} @media(max-width:550px){body{padding:10px}section,header{padding:16px}}
+</style>
+<header><small>FIELD TOOLS / 01</small><h1>Open Electrical Survey</h1><div id="stats"></div></header>
+<section><h2 id="heading">Record a flat</h2><form id="survey">
+<div class="grid"><label>Floor<input id="floor" required pattern="[A-Za-z0-9][A-Za-z0-9 ._\-]{0,29}" placeholder="G or 1"></label><label>Flat<input id="flat" required pattern="[A-Za-z0-9][A-Za-z0-9 ._\-]{0,29}" placeholder="A-101"></label><label>DB size<select id="board" required><option value="">Choose ways</option><option>4</option><option>6</option><option>8</option><option>12</option><option>16</option><option>18</option></select></label></div>
+<h2>Material counts</h2><div class="grid" id="counts"></div>
+<button class="go">Save flat</button><button type="reset">Clear form</button><div role="status" id="msg"></div></form></section>
+<section><h2>Material report</h2><div class="grid"><label>View floor<select id="filter"></select></label></div><p id="summary"></p><button id="download">Export CSV</button><button id="demo">Try sample data</button><div id="records"></div></section>
+<footer>One building per browser storage location. Export before clearing browser data. Counts only. No circuit design or safety verification.</footer>
+<script>
+const $=id=>document.getElementById(id), key='oes-v1', items=['MCBs','6 A switches','16 A switches','6 A sockets','16 A sockets','Fan regulators','TV outlets','Data outlets','AC points','Light points','Fan points','Switch plates'];
+let rows=[], editing=-1;
+try{rows=JSON.parse(localStorage.getItem(key)||'[]')}catch{alert('Cannot read storage. Use a normal browser window.')}
+items.forEach((name,i)=>$('counts').insertAdjacentHTML('beforeend','<label>'+name+'<input required type=number min="'+(i?0:1)+'" max=9999 value="'+(i?0:'')+'" id=q'+i+'></label>'))
+function total(list){
+ const t={};for(const r of list){let db=r.board+'-way DB';t[db]=(t[db]||0)+1;items.forEach((k,i)=>t[k]=(t[k]||0)+r.q[i])}return t
+}
+const describe=list=>Object.entries(total(list)).filter(x=>x[1]).map(([k,v])=>k+' × '+v).join('  ·  ')
+const visible=()=>rows.filter(r=>!$('filter').value||r.floor===$('filter').value)
+function render(){
+ let f=$('filter'),old=f.value,floors=[...new Set(rows.map(r=>r.floor))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
+ f.replaceChildren(new Option('Whole building',''),...floors.map(x=>new Option(x,x)))
+ if(floors.includes(old))f.value=old
+ $('stats').textContent=floors.length+' floors  /  '+rows.length+' flats  /  '+(total(rows).MCBs||0)+' MCBs'
+ let list=visible();$('summary').textContent=describe(list)||'Save your first flat or try the sample building.'
+ $('download').disabled=!list.length;$('demo').hidden=!!rows.length
+ $('records').replaceChildren()
+ for(const r of list){
+ let a=document.createElement('article'),p=document.createElement('p')
+ a.textContent='Floor '+r.floor+' / Flat '+r.flat;p.textContent=describe([r]);a.append(p)
+ for(const name of ['Edit','Delete']){
+ let b=document.createElement('button');b.textContent=name;b.onclick=()=>{
+ if(name==='Delete'){if(confirm('Delete flat '+r.flat+' on floor '+r.floor+'?'))save(rows.filter(x=>x!==r));return}
+ editing=rows.indexOf(r);$('heading').textContent='Edit flat';for(const k of ['floor','flat','board'])$(k).value=r[k]
+ r.q.forEach((v,i)=>$('q'+i).value=v);$('floor').focus()
+ };a.append(b)}
+ $('records').append(a)}
+}
+function save(next){
+ try{localStorage.setItem(key,JSON.stringify(next))}catch{$('msg').textContent='Storage unavailable. Changes were not saved.';return}
+ rows=next;$('survey').reset();$('filter').value='';render();$('msg').textContent='Saved on this device.'
+}
+$('survey').onreset=()=>{editing=-1;$('heading').textContent='Record a flat';$('msg').textContent=''}
+$('survey').onsubmit=e=>{
+ e.preventDefault();const r={floor:$('floor').value.trim().toUpperCase(),flat:$('flat').value.trim().toUpperCase(),board:$('board').value,q:items.map((_,i)=>+$('q'+i).value)}
+ if(rows.some((x,i)=>i!==editing&&x.floor===r.floor&&x.flat===r.flat)){$('msg').textContent='Flat already recorded. Use Edit.';return}
+ let next=rows.slice();next[editing<0?rows.length:editing]=r;save(next)
+}
+$('filter').onchange=render
+$('demo').onclick=()=>{if(!rows.length)save(['101','102','201'].map((flat,i)=>({floor:flat[0],flat,board:'8',q:[4+i,8,2,4,2,2,1,1,2,6,2,4]})))}
+$('download').onclick=()=>{
+ const list=visible(),data=[['Scope','Floor','Flat','Material','Quantity']]
+ function add(scope,f,a,rs){for(const [name,n] of Object.entries(total(rs)))if(n)data.push([scope,f,a,name,n])}
+ for(const r of list)add('Flat',r.floor,r.flat,[r])
+ for(const f of new Set(list.map(x=>x.floor)))add('Floor',f,'',list.filter(r=>r.floor===f))
+ if(!$('filter').value)add('Building','','',list)
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+data.map(row=>row.join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='survey.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+render()
+</script></html>
